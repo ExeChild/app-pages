@@ -34,9 +34,33 @@ body{margin:0;background:var(--bg);color:var(--ink);line-height:1.7;
 .head{padding-bottom:9px;border-bottom:1px solid var(--line);margin-bottom:9px}
 .head-name{font-size:20px;font-weight:700}
 .head-sub{margin-top:3px;color:var(--sub);font-size:13.5px}
-.toc{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px;padding-bottom:4px}
-.toc-chip{white-space:nowrap;font-size:12px;color:#a86d16;background:#f7efe2;
-          border-radius:99px;padding:4px 10px;cursor:pointer;border:none}
+[hidden]{display:none!important}
+/* 底部目录抽屉。底条 z-index 最高常驻，抽屉从它下面滑上来，
+   所以展开时底条还在，箭头翻成 ▼ 兼收起入口。 */
+.has-bar .wrap{padding-bottom:84px}
+.bar{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:480px;z-index:21;
+     height:52px;padding:0 16px;display:flex;align-items:center;cursor:pointer;
+     background:#fff;border-top:1px solid var(--line);box-shadow:0 -1px 6px rgba(0,0,0,.05)}
+.bar-arrow{color:var(--accent);font-size:11px;margin-right:8px}
+.bar-cur{flex:1;font-size:13.5px;font-weight:600;
+         overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mask{position:fixed;top:0;right:0;bottom:0;left:0;z-index:19;background:rgba(0,0,0,.35);
+      opacity:0;pointer-events:none;transition:opacity .22s ease}
+.mask.mask-on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:480px;z-index:20;
+       max-height:70vh;overflow-y:auto;background:#fff;border-radius:12px 12px 0 0;
+       box-shadow:0 -4px 16px rgba(0,0,0,.10);
+       transform:translateY(100%);transition:transform .22s ease}
+.sheet.sheet-on{transform:translateY(0)}
+.sheet-pad{height:52px}
+.grip{width:36px;height:4px;border-radius:99px;background:#dfe3e8;margin:9px auto 5px}
+.row{display:flex;align-items:center;padding:13px 16px;cursor:pointer}
+.row+.row{border-top:1px solid #f0f2f5}
+.row:hover{background:#f6f7f9}
+.row.row-on{background:#fff8ec}
+.row-mark{width:16px;flex-shrink:0;color:var(--accent);font-size:11px}
+.row-text{flex:1;font-size:14.5px}
+.row.row-on .row-text{font-weight:700;color:#a86d16}
 .h2{font-size:17px;font-weight:700;margin:17px 0 7px;padding-left:9px;
     border-left:4px solid var(--accent)}
 .h3{font-size:15px;font-weight:700;margin:15px 0 6px;color:#3c424b}
@@ -73,6 +97,9 @@ hr{border:none;height:1px;background:var(--line);margin:15px 0}
   <div class="nav"><button id="back" style="display:none">‹</button><span id="title">桌游速查</span></div>
   <div class="wrap" id="view"></div>
 </div>
+<div class="mask" id="mask" hidden></div>
+<div class="sheet" id="sheet" hidden></div>
+<div class="bar" id="bar" hidden><span class="bar-arrow">▲</span><span class="bar-cur"></span></div>
 <script>
 const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))
 const runs = rs => rs.map(r =>
@@ -103,6 +130,7 @@ function renderBlocks(bs) {
 let DATA = null, kw = ''
 
 function list() {
+  setupToc({ toc: [] })          // 列表页不要底条
   document.getElementById('back').style.display = 'none'
   document.getElementById('title').textContent = '桌游速查'
   const gs = kw ? DATA.games.filter(g => g.name.includes(kw) ||
@@ -147,18 +175,78 @@ function detail(id) {
     <div class="head"><div class="head-name">${esc(g.name)}</div>
       ${g.subtitle?`<div class="head-sub">${esc(g.subtitle)}</div>`:''}
       <div class="muted">${esc(g.kind)} · ${g.chars} 字 · 更新 ${g.updated}</div></div>
-    ${g.toc.length?`<div class="toc">${g.toc.map(t=>
-      `<button class="toc-chip" data-a="${t.anchor}">${esc(t.text)}</button>`).join('')}</div>`:''}
     ${renderBlocks(g.blocks)}`
-  document.querySelectorAll('.toc-chip').forEach(c => c.onclick = () => {
-    const el = document.getElementById(c.dataset.a)
-    if (!el) return
-    const top = el.getBoundingClientRect().top + window.scrollY - 8
-    try { window.scrollTo({top, behavior:'smooth'}) } catch (e) { window.scrollTo(0, top) }
-    // 有些环境（含部分 WebView）里 smooth 是空操作，跳不动就直接跳
-    setTimeout(() => { if (Math.abs(window.scrollY - top) > 40) window.scrollTo(0, top) }, 400)
-  })
   window.scrollTo(0,0)
+  setupToc(g)           // 必须在归零之后量，否则标题坐标带着上一页的滚动量
+}
+
+// ---- 底部目录抽屉 ----
+// 2 节以上才给：1 节的抽屉是多余的，0 节根本没得跳。
+let TOPS = [], CURA = ''
+
+function setupToc(g) {
+  const bar = document.getElementById('bar'), sheet = document.getElementById('sheet'),
+        mask = document.getElementById('mask')
+  const on = (g.toc || []).length >= 2
+  bar.hidden = sheet.hidden = mask.hidden = !on
+  document.body.classList.toggle('has-bar', on)
+  closeSheet()
+  if (!on) { TOPS = []; return }
+
+  sheet.innerHTML = '<div class="grip"></div>' + g.toc.map(t =>
+    `<div class="row" data-a="${t.anchor}"><span class="row-mark"></span>` +
+    `<span class="row-text">${esc(t.text)}</span></div>`).join('') +
+    '<div class="sheet-pad"></div>'
+  sheet.querySelectorAll('.row').forEach(r =>
+    r.onclick = () => { closeSheet(); jumpTo(r.dataset.a) })
+
+  TOPS = g.toc.map(t => {
+    const el = document.getElementById(t.anchor)
+    return { a: t.anchor, text: t.text,
+             y: el ? el.getBoundingClientRect().top + window.scrollY : 0 }
+  })
+  CURA = ''
+  syncCur()
+}
+
+// 滚动时判断"现在在第几章"：判定线取离顶 80px
+function syncCur() {
+  if (!TOPS.length) return
+  const y = window.scrollY + 80
+  let i = 0
+  while (i + 1 < TOPS.length && TOPS[i + 1].y <= y) i++
+  if (TOPS[i].a === CURA) return
+  CURA = TOPS[i].a
+  document.querySelector('#bar .bar-cur').textContent = TOPS[i].text
+  document.querySelectorAll('#sheet .row').forEach(r => {
+    const hit = r.dataset.a === CURA
+    r.classList.toggle('row-on', hit)
+    r.querySelector('.row-mark').textContent = hit ? '▶' : ''
+  })
+}
+window.addEventListener('scroll', syncCur, { passive: true })
+
+function openSheet() {
+  document.getElementById('sheet').classList.add('sheet-on')
+  document.getElementById('mask').classList.add('mask-on')
+  document.querySelector('#bar .bar-arrow').textContent = '▼'
+}
+function closeSheet() {
+  document.getElementById('sheet').classList.remove('sheet-on')
+  document.getElementById('mask').classList.remove('mask-on')
+  document.querySelector('#bar .bar-arrow').textContent = '▲'
+}
+document.getElementById('bar').onclick = () =>
+  document.getElementById('sheet').classList.contains('sheet-on') ? closeSheet() : openSheet()
+document.getElementById('mask').onclick = closeSheet
+
+function jumpTo(a) {
+  const el = document.getElementById(a)
+  if (!el) return
+  const top = el.getBoundingClientRect().top + window.scrollY - 8
+  try { window.scrollTo({ top, behavior: 'smooth' }) } catch (e) { window.scrollTo(0, top) }
+  // 有些环境（含部分 WebView）里 smooth 是空操作，跳不动就直接跳
+  setTimeout(() => { if (Math.abs(window.scrollY - top) > 40) window.scrollTo(0, top) }, 400)
 }
 
 fetch('games.json').then(r => r.json()).then(d => { DATA = d; list() })
