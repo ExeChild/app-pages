@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>桌游速查</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#23262c;--sub:#5c626b;--muted:#8a9099;
+      --accent:#c8801f;--line:#e7e9ed;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);line-height:1.7;
+     font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;}
+.app{max-width:480px;margin:0 auto;min-height:100vh;background:var(--bg);}
+.nav{position:sticky;top:0;z-index:5;background:#1c1f26;color:#fff;padding:12px 14px;
+     display:flex;align-items:center;gap:10px;font-weight:600}
+.nav button{background:none;border:none;color:#fff;font-size:16px;cursor:pointer;padding:0 4px}
+.wrap{padding:12px 14px 40px}
+.card{background:var(--card);border-radius:8px;padding:14px;margin-bottom:10px;
+      box-shadow:0 1px 6px rgba(0,0,0,.04)}
+.muted{color:var(--muted);font-size:12px}
+.tag{display:inline-block;padding:1px 7px;border-radius:99px;font-size:11px;
+     background:#f0e6d6;color:#a86d16}
+.tag.note{background:#e7edf5;color:#5877a3}
+.search{width:100%;padding:10px 12px;border:none;border-radius:7px;font-size:14px;
+        box-shadow:0 1px 6px rgba(0,0,0,.04);margin-bottom:11px}
+.item{cursor:pointer}
+.item:active{background:#fafbfc}
+.item-top{display:flex;align-items:center;justify-content:space-between}
+.item-name{font-size:17px;font-weight:600}
+.item-sub{margin-top:3px;color:var(--sub);font-size:13.5px}
+.item-meta{margin-top:5px}
+.item-toc{margin-top:8px;display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:11px;color:#6a707a;background:#f2f4f7;border-radius:4px;padding:2px 6px}
+.head{padding-bottom:9px;border-bottom:1px solid var(--line);margin-bottom:9px}
+.head-name{font-size:20px;font-weight:700}
+.head-sub{margin-top:3px;color:var(--sub);font-size:13.5px}
+.toc{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px;padding-bottom:4px}
+.toc-chip{white-space:nowrap;font-size:12px;color:#a86d16;background:#f7efe2;
+          border-radius:99px;padding:4px 10px;cursor:pointer;border:none}
+.h2{font-size:17px;font-weight:700;margin:17px 0 7px;padding-left:9px;
+    border-left:4px solid var(--accent)}
+.h3{font-size:15px;font-weight:700;margin:15px 0 6px;color:#3c424b}
+p.p{margin:6px 0}
+.bold{font-weight:700}
+code{font-family:Menlo,monospace;font-size:13px;background:#eef0f3;border-radius:3px;padding:0 4px}
+.quote{background:#fff8ec;border-left:4px solid #e0b970;border-radius:0 6px 6px 0;
+       padding:9px 11px;margin:9px 0;color:#6b5a3c;font-size:13.5px}
+.list{margin:5px 0}
+.li{display:flex;margin:4px 0}
+.li-sub{padding-left:20px}
+.bullet{color:var(--accent);width:22px;flex-shrink:0}
+.box{color:#b6bcc5}
+.li-text{flex:1}
+.table-wrap{overflow-x:auto;margin:9px 0}
+table{border-collapse:collapse;min-width:100%;background:#fff;border:1px solid #e2e5ea;
+      border-radius:6px;overflow:hidden;font-size:13px}
+th,td{padding:8px 9px;border-right:1px solid #eceef2;border-bottom:1px solid #eceef2;
+      text-align:left;vertical-align:top;min-width:92px}
+td:first-child,th:first-child{min-width:64px;font-weight:600}
+th{background:#f4f6f8;font-weight:600}
+tr:last-child td{border-bottom:none}
+th:last-child,td:last-child{border-right:none}
+hr{border:none;height:1px;background:var(--line);margin:15px 0}
+.foot{text-align:center;margin-top:15px}
+.empty{text-align:center}
+.about{margin-top:18px;background:#fbfbfc}
+.ab-t{font-weight:700;margin-bottom:6px}
+.about .p{font-size:13px;color:#5c626b;margin:6px 0}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="nav"><button id="back" style="display:none">‹</button><span id="title">桌游速查</span></div>
+  <div class="wrap" id="view"></div>
+</div>
+<script>
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))
+const runs = rs => rs.map(r =>
+  r.t === 'b' ? `<span class="bold">${esc(r.v)}</span>`
+: r.t === 'code' ? `<code>${esc(r.v)}</code>` : esc(r.v)).join('')
+
+function renderBlocks(bs) {
+  return bs.map(b => {
+    switch (b.type) {
+      case 'h': return `<div class="${b.level===2?'h2':'h3'}" id="${b.anchor||''}">${esc(b.text)}</div>`
+      case 'p': return `<p class="p">${runs(b.runs)}</p>`
+      case 'quote': return `<div class="quote">${runs(b.runs)}</div>`
+      case 'hr': return '<hr>'
+      case 'list': return `<div class="list">${b.items.map((it,i)=>
+        `<div class="li ${it.sub?'li-sub':''}"><span class="bullet">${b.ordered?(i+1)+'.':'·'}</span>`+
+        `<span class="li-text">${runs(it.runs)}</span></div>`).join('')}</div>`
+      case 'check': return `<div class="list">${b.items.map(it=>
+        `<div class="li"><span class="bullet box">☐</span>`+
+        `<span class="li-text">${runs(it.runs)}</span></div>`).join('')}</div>`
+      case 'table': return `<div class="table-wrap"><table><tr>${
+        b.head.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>${
+        b.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>`
+      default: return ''
+    }
+  }).join('')
+}
+
+let DATA = null, kw = ''
+
+function list() {
+  document.getElementById('back').style.display = 'none'
+  document.getElementById('title').textContent = '桌游速查'
+  const gs = kw ? DATA.games.filter(g => g.name.includes(kw) ||
+        (g.subtitle||'').includes(kw) || (g.toc||[]).some(t => t.text.includes(kw))) : DATA.games
+  document.getElementById('view').innerHTML =
+    `<input class="search" id="q" placeholder="搜游戏名，或搜「通电」「计分」这类章节" value="${esc(kw)}">` +
+    (gs.length ? gs.map(g => `
+      <div class="card item" data-id="${g.id}">
+        <div class="item-top"><span class="item-name">${esc(g.name)}</span>
+          <span class="tag ${g.kind==='速查卡'?'':'note'}">${esc(g.kind)}</span></div>
+        ${g.subtitle?`<div class="item-sub">${esc(g.subtitle)}</div>`:''}
+        <div class="item-meta muted">${g.chars} 字 · ${g.updated}</div>
+        ${g.toc.length?`<div class="item-toc">${g.toc.map(t=>`<span class="chip">${esc(t.text)}</span>`).join('')}</div>`:''}
+      </div>`).join('')
+     : `<div class="card empty">没找到「${esc(kw)}」<div class="muted">目前收了 ${DATA.count} 篇</div></div>`) +
+    `<div class="card about">
+       <div class="ab-t">关于</div>
+       <p class="p">桌游速查卡和实战笔记。给<span class="bold">已经学过规则、坐下要开局</span>的人用：
+         回合顺序、结算步骤、容易打错的地方。</p>
+       <p class="p"><span class="bold">这里没有规则书原文，也没有规则书的翻译。</span>
+         那些内容的版权属于各游戏的出版方和中文版权方，不在这里提供。
+         站内每一篇都是玩家自己写的要点和心得，篇幅远短于规则书，
+         <span class="bold">不能替代规则书</span>——完整规则请以出版方发布的版本为准。</p>
+       <p class="p muted">内容有错、或你认为某篇涉及了你的权益，请联系 <a href="mailto:1183679506@qq.com">1183679506@qq.com</a>，我会尽快更正或下架。
+         游戏名称与相关商标归各自权利人所有。</p>
+     </div>
+     <div class="foot muted">共 ${DATA.count} 篇 · 数据 ${DATA.builtAt}</div>`
+
+  const q = document.getElementById('q')
+  q.oninput = e => { kw = e.target.value.trim(); const p = q.selectionStart; list()
+                     const n = document.getElementById('q'); n.focus(); n.setSelectionRange(p,p) }
+  document.querySelectorAll('.item').forEach(el =>
+    el.onclick = () => detail(el.dataset.id))
+}
+
+function detail(id) {
+  const g = DATA.games.find(x => x.id === id)
+  document.getElementById('title').textContent = g.name
+  const back = document.getElementById('back')
+  back.style.display = ''; back.onclick = list
+  document.getElementById('view').innerHTML = `
+    <div class="head"><div class="head-name">${esc(g.name)}</div>
+      ${g.subtitle?`<div class="head-sub">${esc(g.subtitle)}</div>`:''}
+      <div class="muted">${esc(g.kind)} · ${g.chars} 字 · 更新 ${g.updated}</div></div>
+    ${g.toc.length?`<div class="toc">${g.toc.map(t=>
+      `<button class="toc-chip" data-a="${t.anchor}">${esc(t.text)}</button>`).join('')}</div>`:''}
+    ${renderBlocks(g.blocks)}`
+  document.querySelectorAll('.toc-chip').forEach(c => c.onclick = () => {
+    const el = document.getElementById(c.dataset.a)
+    if (!el) return
+    const top = el.getBoundingClientRect().top + window.scrollY - 8
+    try { window.scrollTo({top, behavior:'smooth'}) } catch (e) { window.scrollTo(0, top) }
+    // 有些环境（含部分 WebView）里 smooth 是空操作，跳不动就直接跳
+    setTimeout(() => { if (Math.abs(window.scrollY - top) > 40) window.scrollTo(0, top) }, 400)
+  })
+  window.scrollTo(0,0)
+}
+
+fetch('games.json').then(r => r.json()).then(d => { DATA = d; list() })
+</script>
+</body>
+</html>
